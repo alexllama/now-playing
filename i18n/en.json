@@ -1,0 +1,10 @@
+{
+  "popup.nothingPlaying": "Nothing playing",
+  "popup.play": "Play",
+  "popup.pause": "Pause",
+  "popup.previous": "Previous",
+  "popup.next": "Next",
+  "options.title": "Options",
+  "options.width": "Bar width",
+  "tooltip.empty": "No media playing"
+}

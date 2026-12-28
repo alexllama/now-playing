@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.alexllama.now-playing",
+  "name": "Now Playing",
+  "version": "1.0.0",
+  "author": "Alex",
+  "license": "MIT",
+  "description": "Shows the current MPRIS track as \"Artist - Track\" in the Omarchy bar, with a scrolling label, blurred album art popup, playback controls, and a right-click width option.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Now Playing",
+    "description": "Current MPRIS track as \"Artist - Track\", scrolling on overflow, with a blurred album art popup and width option.",
+    "category": "Media",
+    "allowMultiple": false,
+    "defaultSection": "left",
+    "defaults": {
+      "maxWidth": 200
+    },
+    "schema": [
+      {
+        "key": "maxWidth",
+        "type": "integer",
+        "label": "Bar width (px)",
+        "min": 120,
+        "max": 320,
+        "step": 10,
+        "defaultValue": 200,
+        "description": "Maximum width of the scrolling track label in the bar."
+      }
+    ]
+  }
+}
