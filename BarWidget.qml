@@ -229,7 +229,17 @@ BarWidget {
     return appId.indexOf("__") !== -1 || /\.[a-z]{2,}(__|$)/i.test(appId)
   }
 
-  function scoreWindow(win, player) {
+  // Installed PWA window: a browser-created window class that maps to a real
+  // .desktop entry via StartupWMClass (e.g. brave-youtube.com__-Default ->
+  // YouTube). Unlike generic browser windows, these are distinct media apps.
+  function isInstalledPwaWindow(win, player) {
+    var appId = appIdOf(win)
+    if (!appId || isGenericDesktopEntry(appId)) return false
+    if (!browserWindowFor(appId.toLowerCase(), player ? player.identity : "")) return false
+    return !!desktopEntryByClass(appId)
+  }
+
+  function scoreWindow(win, player, allowUniquePwa) {
     var appId = appIdOf(win).toLowerCase()
     var title = titleOf(win).toLowerCase()
     if (!appId && !title) return -1000
@@ -247,11 +257,14 @@ BarWidget {
 
     if (generic) {
       // Chromium/Brave exposes one MPRIS player for all tabs with no tab id.
-      // Only attribute the track to a PWA window when its title actually
-      // contains the track or artist; guessing from focus would mislabel it.
-      if (!browserish || !titleMatch || isGenericDesktopEntry(appId) || appId === identitySlug)
+      // A title containing the track/artist is definitive. With no title
+      // match, only attribute to a single installed PWA window — guessing
+      // among several open PWAs would mislabel the playing app.
+      if (!browserish || isGenericDesktopEntry(appId) || appId === identitySlug)
         return -1000
-      score += 60
+      if (titleMatch) score += 60
+      else if (allowUniquePwa && desktopEntryByClass(appId)) score += 20
+      else return -1000
     }
 
     if (!isGenericDesktopEntry(desktop) && (appId === desktop || appId === desktop + ".desktop")) score += 120
@@ -279,11 +292,21 @@ BarWidget {
     return score
   }
 
+  function uniquePwaFor(player, wins) {
+    var found = null
+    var count = 0
+    for (var i = 0; i < wins.length; i++) {
+      if (isInstalledPwaWindow(wins[i], player)) { found = wins[i]; count++ }
+    }
+    return count === 1 ? found : null
+  }
+
   function bestWindowFor(player, wins) {
+    var uniquePwa = uniquePwaFor(player, wins)
     var best = null
     var bestScore = -1000
     for (var i = 0; i < wins.length; i++) {
-      var score = scoreWindow(wins[i], player)
+      var score = scoreWindow(wins[i], player, wins[i] === uniquePwa)
       if (score > bestScore) { bestScore = score; best = wins[i] }
     }
     return best

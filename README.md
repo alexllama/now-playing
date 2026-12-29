@@ -49,7 +49,7 @@ With `On hover only`, an overflowing label stays static (clipped with an ellipsi
 
 ## Known limitations
 
-Chromium/Brave exposes a single MPRIS player for the whole browser (`Identity: "Brave Origin"`) with no tab or window ID. Because of that, the widget can show the browser's current MPRIS track and attribute it to a PWA window when the title matches, but it cannot identify or control an individual browser tab. True per-tab sources would require enabling Chrome DevTools Protocol on the browser and running a separate helper process, which this plugin intentionally avoids.
+Chromium/Brave exposes a single MPRIS player for the whole browser (`Identity: "Brave Origin"`) with no tab or window ID. The widget attributes that track to a PWA window when the window title contains the track/artist, or when exactly one installed PWA window is open. With multiple PWA windows and no title match, it falls back to `Brave Origin` rather than guessing, and it cannot identify or control an individual browser tab. True per-tab sources would require enabling Chrome DevTools Protocol on the browser and running a separate helper process, which this plugin intentionally avoids.
 
 ## Development
 
