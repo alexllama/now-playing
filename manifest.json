@@ -19,7 +19,8 @@
     "allowMultiple": false,
     "defaultSection": "left",
     "defaults": {
-      "maxWidth": 200
+      "maxWidth": 200,
+      "scrollMode": "On hover only"
     },
     "schema": [
       {
@@ -31,6 +32,18 @@
         "step": 10,
         "defaultValue": 200,
         "description": "Maximum width of the scrolling track label in the bar."
+      },
+      {
+        "key": "scrollMode",
+        "type": "enum",
+        "label": "Scrolling",
+        "options": [
+          "On",
+          "On hover only",
+          "Off"
+        ],
+        "defaultValue": "On hover only",
+        "description": "When to scroll an overflowing track label: always, only while hovering the widget, or never (clipped with an ellipsis)."
       }
     ]
   }

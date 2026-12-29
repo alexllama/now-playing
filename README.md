@@ -5,11 +5,11 @@ An [Omarchy](https://omarchy.org/) bar widget for any MPRIS media player. Shows 
 ## Features
 
 - **Generic MPRIS** — works with Feishin, Spotify, VLC, Chromium/Brave, and any other `org.mpris.MediaPlayer2` source; no app-specific filtering.
-- **Bar label** — `Artist - Track` with scroll-on-overflow, hidden when there's no track, dimmed (but readable) when paused, and remembers the most recently played/paused player.
+- **Bar label** — `Artist - Track`, hidden when there's no track, dimmed (but readable) when paused, and remembers the most recently played/paused player. Overflowing labels can scroll, or stay static with an ellipsis.
 - **Title cleanup** — strips a duplicate artist prefix in the title, `(Official Video)` / promo tags, and a ` - Topic` artist suffix.
 - **Popup** — left-click the label for blurred album art, track info, and vertically aligned previous / play-pause / next buttons. Art is blurred with `MultiEffect` over a translucent scrim and only loads while the popup is visible.
 - **Source app row** — shows the app's icon and name, and focuses (or launches) that exact window when clicked. For browser PWAs, the app is only attributed when the window title actually matches the playing track or artist, so it won't guess the wrong tab.
-- **Controls** — middle-click the bar label toggles play/pause; right-click opens the Options popup with a bar width slider (120–320 px, default 200 px), previewed while dragging and persisted on release.
+- **Controls** — middle-click the bar label toggles play/pause; right-click opens the Options popup with a bar width slider (120–320 px, default 200 px), previewed while dragging and persisted on release, plus a scrolling choice: `On`, `On hover only` (default), or `Off`.
 - **No polling** — reactive bindings to MPRIS, PipeWire, Hyprland, and Qt DesktopEntries only.
 
 ## Install
@@ -39,11 +39,13 @@ Then restart the shell (`omarchy-restart-shell`, or `Super + Escape` → Restart
 
 ## Configuration
 
-The bar width (`maxWidth`, 120–320 px, default `200`) can be changed from the right-click Options menu, or set in `~/.config/omarchy/shell.json`:
+The bar width (`maxWidth`, 120–320 px, default `200`) and scrolling (`scrollMode`: `"On"`, `"On hover only"`, or `"Off"`, default `"On hover only"`) can be changed from the right-click Options menu, or set in `~/.config/omarchy/shell.json`:
 
 ```json
-{ "id": "io.github.alexllama.now-playing", "maxWidth": 240 }
+{ "id": "io.github.alexllama.now-playing", "maxWidth": 240, "scrollMode": "On hover only" }
 ```
+
+With `On hover only`, an overflowing label stays static (clipped with an ellipsis) until you hover the widget; with `Off`, it never scrolls.
 
 ## Known limitations
 

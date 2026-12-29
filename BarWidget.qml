@@ -42,6 +42,11 @@ BarWidget {
   }
 
   property int maxWidth: Math.max(120, Math.min(320, Number(setting("maxWidth", 200)) || 200))
+  // "On", "On hover only", "Off" — writable for `omarchy agent look plugin --set`.
+  property string scrollMode: validScrollMode(setting("scrollMode", "On hover only"))
+  readonly property bool scrollAllowed: root.scrollMode === "On"
+    || (root.scrollMode === "On hover only" && labelMouseArea.containsMouse)
+
   // Writable so `omarchy agent look plugin --set` can render each state.
   property string labelOverride: ""
   property bool playingOverride: false
@@ -424,17 +429,32 @@ BarWidget {
     }
   }
 
-  function setWidth(value) {
-    var next = Math.max(120, Math.min(320, Math.round(Number(value) || 200)))
-    root.maxWidth = next
+  function validScrollMode(value) {
+    var mode = String(value === undefined || value === null ? "" : value)
+    return mode === "On" || mode === "Off" || mode === "On hover only" ? mode : "On hover only"
+  }
+
+  function persistSetting(key, value) {
     var entry = { id: root.moduleName }
-    for (var key in root.settings) {
-      if (key !== "id") entry[key] = root.settings[key]
+    for (var k in root.settings) {
+      if (k !== "id") entry[k] = root.settings[k]
     }
-    entry.maxWidth = next
+    entry[key] = value
     root.settings = entry
     if (bar && bar.shell && typeof bar.shell.updateEntryInline === "function")
       bar.shell.updateEntryInline(root.moduleName, entry)
+  }
+
+  function setWidth(value) {
+    var next = Math.max(120, Math.min(320, Math.round(Number(value) || 200)))
+    root.maxWidth = next
+    root.persistSetting("maxWidth", next)
+  }
+
+  function setScrollMode(value) {
+    var next = root.validScrollMode(value)
+    root.scrollMode = next
+    root.persistSetting("scrollMode", next)
   }
 
   function close() {
@@ -519,16 +539,22 @@ BarWidget {
       opacity: root.isPlaying ? 1.0 : 0.62
 
       property bool needsScroll: implicitWidth > scrollClip.width
+      property bool scrollActive: scrollAnim.running
+
+      // When not scrolling, clip an overflowing label with an ellipsis so it
+      // stays readable without the distraction of a moving marquee.
+      width: scrollActive || !needsScroll ? implicitWidth : scrollClip.width
+      elide: scrollActive || !needsScroll ? Text.ElideNone : Text.ElideRight
 
       Behavior on opacity {
         NumberAnimation { duration: Style.duration(160) }
       }
 
       // Each frame of the marquee redraws the bar, so it only runs while
-      // playing, overflowing, and actually visible on screen.
+      // playing, overflowing, scrolling is enabled, and actually visible.
       NumberAnimation on x {
         id: scrollAnim
-        running: labelText.needsScroll && root.isPlaying && root.visible
+        running: root.scrollAllowed && labelText.needsScroll && root.isPlaying && root.visible
           && (!root.bar || (!root.bar.barHidden && !root.bar.sessionLocked))
           && !root.underFullscreen && !root.popupOpen && !root.optionsOpen
           && !root.vertical && !Style.reduceMotion
@@ -549,6 +575,7 @@ BarWidget {
   onTrackLabelChanged: Qt.callLater(root.resetScrollPosition)
 
   MouseArea {
+    id: labelMouseArea
     anchors.fill: parent
     hoverEnabled: true
     cursorShape: root.hasMedia ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -868,6 +895,25 @@ BarWidget {
         value: root.maxWidth
         onMoved: function(v) { root.maxWidth = Math.round(v) }
         onReleased: function(v) { root.setWidth(v) }
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        text: strings.t("options.scrolling")
+        color: root.fgColor
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.body
+      }
+
+      ButtonGroup {
+        width: parent.width
+        focusable: false
+        foreground: root.fgColor
+        fontFamily: root.fontFamily
+        fontSize: Style.font.bodySmall
+        options: ["On", "On hover only", "Off"]
+        value: root.scrollMode
+        onChanged: function(v) { root.setScrollMode(v) }
       }
     }
   }
