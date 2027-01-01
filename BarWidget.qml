@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
-import Quickshell.Hyprland
 import Quickshell.Services.Mpris
 import Quickshell.Services.Pipewire
 import Quickshell.Wayland
@@ -55,16 +54,15 @@ BarWidget {
   property bool popupOpen: false
   property bool optionsOpen: false
   readonly property bool hasMedia: trackLabel !== ""
-  property int hyprRevision: 0
   property string lastActiveKey: ""
-  property string resolvedKey: ""
-  property string resolvedClass: ""
-  property string resolvedAddress: ""
-  property string resolvedName: ""
-  property string resolvedIcon: ""
-  readonly property string appName: resolvedName
-  readonly property string appIcon: resolvedIcon
-  readonly property string appIconSource: iconSourceFor(resolvedIcon)
+  // Some MPRIS players (notably Chromium/Brave) update Position without
+  // emitting PropertiesChanged, so refresh the label once a second while the
+  // popup is open and playing.
+  property int timeTick: 0
+  readonly property string timeText: {
+    var revision = root.timeTick
+    return formatTimeText(root.activePlayer)
+  }
   readonly property bool acceptsUnderFullscreen: true
   readonly property bool scrolling: scrollAnim.running
 
@@ -78,331 +76,22 @@ BarWidget {
     return MediaModel.playerKey(player)
   }
 
-  function desktopEntryId(player) {
-    var entry = String(player && player.desktopEntry || "")
-    if (entry.endsWith(".desktop")) entry = entry.slice(0, -8)
-    return entry
+  function formatTime(value) {
+    var total = Math.floor(Number(value))
+    if (!isFinite(total) || total < 0) return ""
+    var hours = Math.floor(total / 3600)
+    var minutes = Math.floor((total % 3600) / 60)
+    var seconds = total % 60
+    var pad = function(n) { return n < 10 ? "0" + n : String(n) }
+    return hours > 0 ? hours + ":" + pad(minutes) + ":" + pad(seconds) : minutes + ":" + pad(seconds)
   }
 
-  function isGenericDesktopEntry(entry) {
-    var e = String(entry || "").toLowerCase()
-    return e === "" || e === "chromium-browser" || e === "brave-browser" || e === "google-chrome"
-      || e === "firefox" || e === "vivaldi-stable" || e === "brave-origin" || e === "brave-browser-stable"
-  }
-
-  function isBrowserIdentity(identity) {
-    var s = String(identity || "").toLowerCase()
-    return s.indexOf("brave") !== -1 || s.indexOf("chrom") !== -1 || s.indexOf("firefox") !== -1
-      || s.indexOf("vivaldi") !== -1
-  }
-
-  function desktopApps() {
-    var de = null
-    try { de = DesktopEntries } catch (e) { de = null }
-    if (!de || !de.applications || !de.applications.values) return []
-    return de.applications.values
-  }
-
-  function desktopEntryFor(player) {
-    var entry = desktopEntryId(player)
-    if (isGenericDesktopEntry(entry)) return null
-    var lower = entry.toLowerCase()
-    var apps = desktopApps()
-    for (var i = 0; i < apps.length; i++) {
-      var app = apps[i]
-      if (!app || !app.id) continue
-      var id = String(app.id || "").toLowerCase()
-      if (id === lower || id === lower + ".desktop") return app
-      if (app.startupClass && String(app.startupClass).toLowerCase() === lower) return app
-    }
-    var de = null
-    try { de = DesktopEntries } catch (e) { de = null }
-    if (de && typeof de.byId === "function")
-      return de.byId(entry) || de.byId(entry + ".desktop") || de.byId(lower) || de.byId(lower + ".desktop") || null
-    return null
-  }
-
-  function desktopEntryByIdentity(identity) {
-    var name = String(identity || "").trim().toLowerCase()
-    if (!name || isBrowserIdentity(name)) return null
-    var slug = name.replace(/[^a-z0-9]+/g, "-")
-    var apps = desktopApps()
-    for (var i = 0; i < apps.length; i++) {
-      var app = apps[i]
-      if (!app || !app.id) continue
-      var id = String(app.id || "").toLowerCase()
-      var entryName = String(app.name || "").toLowerCase()
-      if (id === slug || id === name || entryName === name)
-        return app
-    }
-    return null
-  }
-
-  // Hyprland exposes each window's class/appId, which is what distinguishes
-  // PWAs (brave-youtube.com__-Default) from generic browser windows. Same
-  // source as the workspaces plugin.
-  function hyprWindows() {
-    var revision = root.hyprRevision
-    var list = []
-    try { list = (Hyprland.toplevels && Hyprland.toplevels.values) ? Hyprland.toplevels.values : [] } catch (e) { list = [] }
-    return list
-  }
-
-  function appIdOf(toplevel) {
-    if (!toplevel) return ""
-    try { if (toplevel.wayland && toplevel.wayland.appId) return String(toplevel.wayland.appId) } catch (e) {}
-    try { if (toplevel.lastIpcObject && toplevel.lastIpcObject["class"]) return String(toplevel.lastIpcObject["class"]) } catch (e) {}
-    return ""
-  }
-
-  function titleOf(toplevel) {
-    if (!toplevel) return ""
-    try { if (toplevel.title) return String(toplevel.title) } catch (e) {}
-    try { if (toplevel.lastIpcObject && toplevel.lastIpcObject.title) return String(toplevel.lastIpcObject.title) } catch (e) {}
-    return ""
-  }
-
-  function addressOf(toplevel) {
-    try { return String((toplevel.lastIpcObject && toplevel.lastIpcObject.address) || "") } catch (e) { return "" }
-  }
-
-  function focusOrderOf(toplevel) {
-    try {
-      var ipc = toplevel.lastIpcObject
-      return ipc && ipc.focusHistoryID !== undefined ? Number(ipc.focusHistoryID) : 9999
-    } catch (e) { return 9999 }
-  }
-
-  function minimizedOf(toplevel) {
-    try { return !!(toplevel.lastIpcObject && toplevel.lastIpcObject.minimized) } catch (e) { return false }
-  }
-
-  function desktopEntryByClass(appId) {
-    var cls = String(appId || "").toLowerCase()
-    if (!cls) return null
-    var apps = desktopApps()
-    for (var i = 0; i < apps.length; i++) {
-      var app = apps[i]
-      if (!app) continue
-      var sc = String(app.startupClass || "").toLowerCase()
-      var id = String(app.id || "").toLowerCase()
-      if (sc && sc === cls) return app
-      if (id === cls || id === cls + ".desktop") return app
-    }
-    return null
-  }
-
-  function prettyClassName(appId) {
-    var s = String(appId || "")
-    if (!s || isGenericDesktopEntry(s)) return ""
-    var lower = s.toLowerCase()
-    var pretty = lower.replace(/^(brave|chrome|chromium|firefox|vivaldi|edge|zen)-/, "")
-    if (pretty.indexOf("youtube.com") !== -1) return pretty.indexOf("music.") !== -1 ? "YouTube Music" : "YouTube"
-    pretty = pretty.replace(/-?default$/i, "").replace(/__.*$/, "").replace(/\.[a-z]{2,}$/i, "").replace(/^www\./, "")
-    if (!pretty) return ""
-    return pretty.charAt(0).toUpperCase() + pretty.slice(1)
-  }
-
-  function iconSourceFor(name) {
-    var value = String(name || "")
-    if (!value) return ""
-    if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value
-    if (value.charAt(0) === "/")
-      return "file://" + value.split("/").filter(function(part) { return part !== "" }).map(encodeURIComponent).join("/")
-    return Quickshell.iconPath(value, true) || ""
-  }
-
-  function sourceKey(player) {
-    return MediaModel.playerKey(player) + "|" + String(player.trackTitle || "") + "|" + String(player.trackArtist || "")
-  }
-
-  // A browser's MPRIS player has no tab/window id, so only consider its own
-  // browser/PWA windows (never unrelated desktop apps that happen to be open).
-  function browserWindowFor(appId, identity) {
-    var family = String(identity || "").toLowerCase().split(/\s+/)[0]
-    if (family && (family.indexOf("brave") !== -1 || family.indexOf("chrom") !== -1
-                   || family.indexOf("firefox") !== -1 || family.indexOf("vivaldi") !== -1)) {
-      if (appId.indexOf(family) === 0 || (family.indexOf("chrom") !== -1
-          && (appId.indexOf("brave") === 0 || appId.indexOf("chrome") === 0 || appId.indexOf("chromium") === 0)))
-        return true
-    }
-    return appId.indexOf("__") !== -1 || /\.[a-z]{2,}(__|$)/i.test(appId)
-  }
-
-  // Installed PWA window: a browser-created window class that maps to a real
-  // .desktop entry via StartupWMClass (e.g. brave-youtube.com__-Default ->
-  // YouTube). Unlike generic browser windows, these are distinct media apps.
-  function isInstalledPwaWindow(win, player) {
-    var appId = appIdOf(win)
-    if (!appId || isGenericDesktopEntry(appId)) return false
-    if (!browserWindowFor(appId.toLowerCase(), player ? player.identity : "")) return false
-    return !!desktopEntryByClass(appId)
-  }
-
-  function scoreWindow(win, player, allowUniquePwa) {
-    var appId = appIdOf(win).toLowerCase()
-    var title = titleOf(win).toLowerCase()
-    if (!appId && !title) return -1000
-
-    var desktop = desktopEntryId(player).toLowerCase()
-    var identity = String(player.identity || "").toLowerCase()
-    var identitySlug = identity.replace(/\s+/g, "-")
-    var browserish = browserWindowFor(appId, identity)
-    var generic = isBrowserIdentity(identity) || (isGenericDesktopEntry(desktop) && browserish)
-    var trackTitle = String(player.trackTitle || "").toLowerCase()
-    var trackArtist = String(player.trackArtist || "").toLowerCase()
-    var titleMatch = (trackTitle.length > 3 && title.indexOf(trackTitle) !== -1)
-      || (trackArtist.length > 2 && title.indexOf(trackArtist) !== -1)
-    var score = 0
-
-    if (generic) {
-      // Chromium/Brave exposes one MPRIS player for all tabs with no tab id.
-      // A title containing the track/artist is definitive. With no title
-      // match, only attribute to a single installed PWA window — guessing
-      // among several open PWAs would mislabel the playing app.
-      if (!browserish || isGenericDesktopEntry(appId) || appId === identitySlug)
-        return -1000
-      if (titleMatch) score += 60
-      else if (allowUniquePwa && desktopEntryByClass(appId)) score += 20
-      else return -1000
-    }
-
-    if (!isGenericDesktopEntry(desktop) && (appId === desktop || appId === desktop + ".desktop")) score += 120
-    if (identity && !isBrowserIdentity(identity) && (appId === identitySlug || appId.indexOf(identitySlug) !== -1)) score += 90
-    if (identity && !isBrowserIdentity(identity) && title.indexOf(identity) !== -1) score += 40
-
-    // A StartupWMClass match means this is a distinct app/PWA window, not a
-    // plain browser window.
-    if (desktopEntryByClass(appId)) score += 50
-
-    if (titleMatch) {
-      if (trackTitle.length > 3 && title.indexOf(trackTitle) !== -1) score += 70
-      if (trackArtist.length > 2 && title.indexOf(trackArtist) !== -1) score += 25
-    }
-
-    // Focus recency breaks ties between multiple media-capable PWAs. Combined
-    // with the per-track latch below, this follows the window that was active
-    // when the track started rather than drifting as focus changes.
-    var order = focusOrderOf(win)
-    if (order === 0) score += 45
-    else if (order < 900) score += Math.max(0, 30 - order * 3)
-
-    if (generic && score < 25) return -1000
-    if (!generic && score <= 0) return -1000
-    return score
-  }
-
-  function uniquePwaFor(player, wins) {
-    var found = null
-    var count = 0
-    for (var i = 0; i < wins.length; i++) {
-      if (isInstalledPwaWindow(wins[i], player)) { found = wins[i]; count++ }
-    }
-    return count === 1 ? found : null
-  }
-
-  function bestWindowFor(player, wins) {
-    var uniquePwa = uniquePwaFor(player, wins)
-    var best = null
-    var bestScore = -1000
-    for (var i = 0; i < wins.length; i++) {
-      var score = scoreWindow(wins[i], player, wins[i] === uniquePwa)
-      if (score > bestScore) { bestScore = score; best = wins[i] }
-    }
-    return best
-  }
-
-  function resolveSourceWindow(force) {
-    var p = root.activePlayer
-    if (!p) {
-      root.resolvedKey = ""
-      root.resolvedClass = ""
-      root.resolvedAddress = ""
-      root.resolvedName = ""
-      root.resolvedIcon = ""
-      return
-    }
-    var key = root.sourceKey(p)
-    var wins = root.hyprWindows()
-    var latchedWin = null
-    if (!force && key === root.resolvedKey && root.resolvedAddress) {
-      for (var i = 0; i < wins.length; i++) {
-        if (addressOf(wins[i]) === root.resolvedAddress) { latchedWin = wins[i]; break }
-      }
-    }
-    var win = latchedWin || bestWindowFor(p, wins)
-    if (!win) {
-      root.resolvedKey = ""
-      root.resolvedClass = ""
-      root.resolvedAddress = ""
-      var direct = desktopEntryFor(p) || desktopEntryByIdentity(p.identity)
-      var genericBrowser = isGenericDesktopEntry(desktopEntryId(p)) || isBrowserIdentity(String(p.identity || ""))
-      root.resolvedName = genericBrowser
-        ? String(p.identity || "")
-        : (direct && direct.name ? String(direct.name) : String(p.identity || desktopEntryId(p)))
-      var icon = direct && direct.icon ? String(direct.icon) : ""
-      if (!icon && genericBrowser) icon = String(p.identity || "").toLowerCase().replace(/\s+/g, "-")
-      root.resolvedIcon = icon
-        return
-    }
-
-    var cls = appIdOf(win)
-    var entry = desktopEntryByClass(cls) || desktopEntryFor(p)
-    var name = entry && entry.name ? String(entry.name) : prettyClassName(cls)
-    if (!name) name = String(p.identity || desktopEntryId(p))
-    root.resolvedKey = key
-    root.resolvedClass = cls
-    root.resolvedAddress = addressOf(win)
-    root.resolvedName = name
-    root.resolvedIcon = entry && entry.icon ? String(entry.icon) : (!isGenericDesktopEntry(cls) ? cls : "")
-  }
-
-  function activateWindow(win) {
-    var addr = addressOf(win)
-    if (addr && addr.indexOf("0x") !== 0) addr = "0x" + addr
-    if (/^0x[0-9a-f]+$/i.test(addr)) {
-      var target = "window = \"address:" + addr + "\""
-      if (minimizedOf(win)) {
-        var monitor = Hyprland.focusedMonitor
-        var ws = monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
-        if (ws >= 1) Hyprland.dispatch("hl.dsp.window.move({ workspace = \"" + ws + "\", " + target + " })")
-      }
-      Hyprland.dispatch("hl.dsp.focus({ " + target + " })")
-      return
-    }
-    try { if (win.activate) win.activate() } catch (e) {}
-  }
-
-  function focusPlayerApp() {
-    var p = root.activePlayer
-    if (!p) return
-    var wins = root.hyprWindows()
-    var target = null
-    if (root.resolvedAddress) {
-      for (var i = 0; i < wins.length; i++) {
-        if (addressOf(wins[i]) === root.resolvedAddress) { target = wins[i]; break }
-      }
-    }
-    if (!target) {
-      root.resolveSourceWindow(true)
-      wins = root.hyprWindows()
-      for (var j = 0; j < wins.length; j++) {
-        if (root.resolvedAddress && addressOf(wins[j]) === root.resolvedAddress) { target = wins[j]; break }
-      }
-    }
-    if (target) {
-      root.activateWindow(target)
-      return
-    }
-
-    if (isGenericDesktopEntry(desktopEntryId(p)) || isBrowserIdentity(String(p.identity || "")))
-      return
-
-    var entry = desktopEntryFor(p)
-    var focusClass = entry && entry.startupClass ? String(entry.startupClass) : ""
-    if (!focusClass) focusClass = desktopEntryId(p)
-    if (focusClass && !isGenericDesktopEntry(focusClass) && Util && Util.execArgv)
-      Util.execArgv(["hyprctl", "dispatch", "focuswindow", "class:^(" + focusClass.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")$"])
+  function formatTimeText(player) {
+    if (!player || !player.positionSupported || !player.lengthSupported) return ""
+    var pos = Number(player.position)
+    var len = Number(player.length)
+    if (!(len > 0) || !(pos >= 0)) return ""
+    return formatTime(pos) + " / " + formatTime(len)
   }
 
   function selectActivePlayer() {
@@ -498,20 +187,7 @@ BarWidget {
       ? root.labelOverride
       : (p ? TrackLabel.label(p.trackArtist || "", p.trackTitle || "") : "")
     root.isPlaying = root.playingOverride || !!(p && p.isPlaying)
-    root.resolveSourceWindow(false)
-  }
-
-  Connections {
-    target: Hyprland
-    function onRawEvent(event) {
-      var name = event ? String(event.name) : ""
-      if (name === "windowadded" || name === "windowremoved" || name === "windowtitlev2"
-          || name === "activewindowv2" || name === "changeworkspace" || name === "configreloaded") {
-        try { Hyprland.refreshToplevels() } catch (e) {}
-        root.hyprRevision++
-        root.resolveSourceWindow(false)
-      }
-    }
+    root.timeTick++
   }
 
   onActivePlayerChanged: root.syncState()
@@ -536,8 +212,23 @@ BarWidget {
   }
 
   onPlayersChanged: root.syncState()
-
   onHasMediaChanged: if (!root.hasMedia) root.close()
+
+  // Players that emit position/length/seek signals update immediately; the
+  // timer covers players (notably Chromium/Brave) that don't emit them.
+  Connections {
+    target: root.activePlayer
+    function onPositionChanged() { root.timeTick++ }
+    function onLengthChanged() { root.timeTick++ }
+    function onSeek() { root.timeTick++ }
+  }
+
+  Timer {
+    interval: 1000
+    running: trackPopup.visible && root.isPlaying
+    repeat: true
+    onTriggered: root.timeTick++
+  }
 
   Component.onCompleted: {
     root.syncState()
@@ -755,58 +446,17 @@ BarWidget {
             width: parent.width
             visible: text !== ""
           }
-
-          Item {
-            id: appRow
-            width: parent.width
-            height: Style.space(18)
-            visible: root.appName !== ""
-
-            Image {
-              id: sourceAppIcon
-              width: Style.space(14)
-              height: Style.space(14)
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              fillMode: Image.PreserveAspectFit
-              sourceSize.width: Math.round(width * Screen.devicePixelRatio)
-              sourceSize.height: Math.round(height * Screen.devicePixelRatio)
-              source: root.appIconSource
-              visible: source !== ""
-            }
-
-            Text {
-              id: sourceAppFallback
-              textFormat: Text.PlainText
-              text: "󰝚"
-              color: root.dimFgColor
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              anchors.left: parent.left
-              anchors.verticalCenter: parent.verticalCenter
-              visible: !sourceAppIcon.visible
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              text: root.appName
-              color: root.dimFgColor
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              elide: Text.ElideRight
-              anchors.left: parent.left
-              anchors.leftMargin: Style.space(20)
-              anchors.right: parent.right
-              anchors.verticalCenter: parent.verticalCenter
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.focusPlayerApp()
-            }
-          }
         }
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        anchors.horizontalCenter: parent.horizontalCenter
+        text: root.timeText
+        color: root.dimFgColor
+        font.family: root.fontFamily
+        font.pixelSize: Style.font.bodySmall
+        visible: text !== ""
       }
 
       Row {
@@ -854,7 +504,6 @@ BarWidget {
           onClicked: root.runMediaAction("next")
         }
       }
-
     }
   }
 

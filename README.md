@@ -7,10 +7,9 @@ An [Omarchy](https://omarchy.org/) bar widget for any MPRIS media player. Shows 
 - **Generic MPRIS** — works with Feishin, Spotify, VLC, Chromium/Brave, and any other `org.mpris.MediaPlayer2` source; no app-specific filtering.
 - **Bar label** — `Artist - Track`, hidden when there's no track, dimmed (but readable) when paused, and remembers the most recently played/paused player. Overflowing labels can scroll, or stay static with an ellipsis.
 - **Title cleanup** — strips a duplicate artist prefix in the title, `(Official Video)` / promo tags, and a ` - Topic` artist suffix.
-- **Popup** — left-click the label for blurred album art, track info, and vertically aligned previous / play-pause / next buttons. Art is blurred with `MultiEffect` over a translucent scrim and only loads while the popup is visible.
-- **Source app row** — shows the app's icon and name, and focuses (or launches) that exact window when clicked. For browser PWAs, the app is only attributed when the window title actually matches the playing track or artist, so it won't guess the wrong tab.
+- **Popup** — left-click the label for blurred album art, track info, elapsed / total time, and vertically aligned previous / play-pause / next buttons. Art is blurred with `MultiEffect` over a translucent scrim and only loads while the popup is visible.
 - **Controls** — middle-click the bar label toggles play/pause; right-click opens the Options popup with a bar width slider (120–320 px, default 200 px), previewed while dragging and persisted on release, plus a scrolling choice: `On`, `On hover only` (default), or `Off`.
-- **No polling** — reactive bindings to MPRIS, PipeWire, Hyprland, and Qt DesktopEntries only.
+- **No polling** — reactive bindings to MPRIS and PipeWire only.
 
 ## Install
 
@@ -49,7 +48,7 @@ With `On hover only`, an overflowing label stays static (clipped with an ellipsi
 
 ## Known limitations
 
-Chromium/Brave exposes a single MPRIS player for the whole browser (`Identity: "Brave Origin"`) with no tab or window ID. The widget attributes that track to a PWA window when the window title contains the track/artist, or when exactly one installed PWA window is open. With multiple PWA windows and no title match, it falls back to `Brave Origin` rather than guessing, and it cannot identify or control an individual browser tab. True per-tab sources would require enabling Chrome DevTools Protocol on the browser and running a separate helper process, which this plugin intentionally avoids.
+The popup shows the current MPRIS track and elapsed / total time, but does not identify the source app or browser tab. Chromium/Brave exposes one MPRIS player for the whole browser with no tab ID, so reliable per-tab app attribution is not possible without enabling Chrome DevTools Protocol and running a separate helper. Elapsed / total time is hidden for players that don't expose MPRIS `Position` and `Length` / `mpris:length`.
 
 ## Development
 
